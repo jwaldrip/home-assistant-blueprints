@@ -1,0 +1,267 @@
+# ver 1.1
+
+blueprint:
+  name: Air Quality Auto Purifier
+  description: >-
+    Monitors VOC, PM2.5, and PM1 sensors (e.g. Airthings) and automatically
+    controls an air purifier fan (e.g. VeSync Core 200S) based on air quality
+    thresholds. Create one automation per room to pair each air quality monitor
+    with its corresponding purifier.
+  domain: automation
+  input:
+    voc_sensor:
+      name: VOC Sensor
+      description: Airthings VOC sensor entity for this room.
+      selector:
+        entity:
+          domain: sensor
+          device_class: volatile_organic_compounds_parts
+    pm25_sensor:
+      name: PM2.5 Sensor
+      description: Airthings PM2.5 sensor entity for this room.
+      selector:
+        entity:
+          domain: sensor
+          device_class: pm25
+    pm1_sensor:
+      name: PM1 Sensor
+      description: Airthings PM1 sensor entity for this room (optional). Leave empty to ignore.
+      default: ""
+      selector:
+        entity:
+          domain: sensor
+          device_class: pm1
+    air_purifier:
+      name: Air Purifier
+      description: VeSync air purifier fan entity for this room.
+      selector:
+        entity:
+          domain: fan
+    fan_sleep_preset:
+      name: Fan Sleep Preset Mode
+      description: Preset mode name for sleep/quiet mode on your purifier.
+      default: sleep
+      selector:
+        text:
+    fan_low_preset:
+      name: Fan Low Preset Mode
+      description: Preset mode name for low speed on your purifier.
+      default: low
+      selector:
+        text:
+    fan_medium_preset:
+      name: Fan Medium Preset Mode
+      description: Preset mode name for medium speed on your purifier.
+      default: medium
+      selector:
+        text:
+    fan_high_preset:
+      name: Fan High Preset Mode
+      description: Preset mode name for high speed on your purifier.
+      default: high
+      selector:
+        text:
+    pm25_moderate:
+      name: PM2.5 Moderate Threshold
+      description: PM2.5 level (µg/m³) at or above which the purifier runs on low.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 200
+          unit_of_measurement: "µg/m³"
+    pm25_high:
+      name: PM2.5 High Threshold
+      description: PM2.5 level (µg/m³) at or above which the purifier runs on medium.
+      default: 50
+      selector:
+        number:
+          min: 1
+          max: 200
+          unit_of_measurement: "µg/m³"
+    pm25_very_high:
+      name: PM2.5 Very High Threshold
+      description: PM2.5 level (µg/m³) at or above which the purifier runs on high.
+      default: 90
+      selector:
+        number:
+          min: 1
+          max: 300
+          unit_of_measurement: "µg/m³"
+    pm1_moderate:
+      name: PM1 Moderate Threshold
+      description: PM1 level (µg/m³) at or above which the purifier runs on low.
+      default: 15
+      selector:
+        number:
+          min: 1
+          max: 150
+          unit_of_measurement: "µg/m³"
+    pm1_high:
+      name: PM1 High Threshold
+      description: PM1 level (µg/m³) at or above which the purifier runs on medium.
+      default: 35
+      selector:
+        number:
+          min: 1
+          max: 150
+          unit_of_measurement: "µg/m³"
+    pm1_very_high:
+      name: PM1 Very High Threshold
+      description: PM1 level (µg/m³) at or above which the purifier runs on high.
+      default: 60
+      selector:
+        number:
+          min: 1
+          max: 200
+          unit_of_measurement: "µg/m³"
+    voc_moderate:
+      name: VOC Moderate Threshold
+      description: VOC index at or above which the purifier runs on low.
+      default: 200
+      selector:
+        number:
+          min: 1
+          max: 500
+          unit_of_measurement: "VOC index"
+    voc_high:
+      name: VOC High Threshold
+      description: VOC index at or above which the purifier runs on medium.
+      default: 300
+      selector:
+        number:
+          min: 1
+          max: 500
+          unit_of_measurement: "VOC index"
+    voc_very_high:
+      name: VOC Very High Threshold
+      description: VOC index at or above which the purifier runs on high.
+      default: 400
+      selector:
+        number:
+          min: 1
+          max: 500
+          unit_of_measurement: "VOC index"
+    idle_behavior:
+      name: Idle Behavior When Air is Good
+      description: What the purifier should do when all readings are below moderate thresholds.
+      default: sleep
+      selector:
+        select:
+          options:
+            - label: Sleep mode (quiet)
+              value: sleep
+            - label: Turn off
+              value: "off"
+            - label: Do nothing (leave as-is)
+              value: none
+
+mode: restart
+
+trigger:
+  - platform: state
+    entity_id: !input voc_sensor
+    id: sensor_change
+  - platform: state
+    entity_id: !input pm25_sensor
+    id: sensor_change
+  - platform: state
+    entity_id: !input pm1_sensor
+    id: sensor_change
+
+variables:
+  voc_val: "{{ states(voc_sensor) | float(0) }}"
+  pm25_val: "{{ states(pm25_sensor) | float(0) }}"
+  pm1_entity: !input pm1_sensor
+  pm1_val: >-
+    {% if pm1_entity != '' %}
+      {{ states(pm1_entity) | float(0) }}
+    {% else %}
+      0
+    {% endif %}
+  voc_sensor: !input voc_sensor
+  pm25_sensor: !input pm25_sensor
+  pm25_moderate: !input pm25_moderate
+  pm25_high: !input pm25_high
+  pm25_very_high: !input pm25_very_high
+  pm1_moderate: !input pm1_moderate
+  pm1_high: !input pm1_high
+  pm1_very_high: !input pm1_very_high
+  voc_moderate: !input voc_moderate
+  voc_high: !input voc_high
+  voc_very_high: !input voc_very_high
+  idle_behavior: !input idle_behavior
+  fan_sleep_preset: !input fan_sleep_preset
+  fan_low_preset: !input fan_low_preset
+  fan_medium_preset: !input fan_medium_preset
+  fan_high_preset: !input fan_high_preset
+  severity: >-
+    {% set level = 0 %}
+    {% if pm25_val >= pm25_very_high or voc_val >= voc_very_high or (pm1_entity != '' and pm1_val >= pm1_very_high) %}
+      {% set level = 3 %}
+    {% elif pm25_val >= pm25_high or voc_val >= voc_high or (pm1_entity != '' and pm1_val >= pm1_high) %}
+      {% set level = 2 %}
+    {% elif pm25_val >= pm25_moderate or voc_val >= voc_moderate or (pm1_entity != '' and pm1_val >= pm1_moderate) %}
+      {% set level = 1 %}
+    {% endif %}
+    {{ level }}
+
+action:
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ severity | int == 3 }}"
+        sequence:
+          - service: fan.turn_on
+            target:
+              entity_id: !input air_purifier
+          - service: fan.set_preset_mode
+            target:
+              entity_id: !input air_purifier
+            data:
+              preset_mode: "{{ fan_high_preset }}"
+      - conditions:
+          - condition: template
+            value_template: "{{ severity | int == 2 }}"
+        sequence:
+          - service: fan.turn_on
+            target:
+              entity_id: !input air_purifier
+          - service: fan.set_preset_mode
+            target:
+              entity_id: !input air_purifier
+            data:
+              preset_mode: "{{ fan_medium_preset }}"
+      - conditions:
+          - condition: template
+            value_template: "{{ severity | int == 1 }}"
+        sequence:
+          - service: fan.turn_on
+            target:
+              entity_id: !input air_purifier
+          - service: fan.set_preset_mode
+            target:
+              entity_id: !input air_purifier
+            data:
+              preset_mode: "{{ fan_low_preset }}"
+    default:
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ idle_behavior == 'sleep' }}"
+            sequence:
+              - service: fan.turn_on
+                target:
+                  entity_id: !input air_purifier
+              - service: fan.set_preset_mode
+                target:
+                  entity_id: !input air_purifier
+                data:
+                  preset_mode: "{{ fan_sleep_preset }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ idle_behavior == 'off' }}"
+            sequence:
+              - service: fan.turn_off
+                target:
+                  entity_id: !input air_purifier
