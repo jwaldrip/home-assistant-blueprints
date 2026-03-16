@@ -1,0 +1,228 @@
+# ver 1.0
+
+blueprint:
+  name: CO2 Ventilation Control
+  description: >-
+    Monitors a CO2 sensor (e.g. Airthings) and automatically adjusts HVAC fan
+    mode and optional circulation fans to increase fresh air exchange when CO2
+    levels are elevated. When CO2 drops back to normal, restores the original
+    HVAC fan mode and turns off circulation fans. Create one automation per
+    zone to pair a CO2 sensor with its climate and fan entities.
+  domain: automation
+  input:
+    co2_sensor:
+      name: CO2 Sensor
+      description: Airthings or other CO2 sensor entity for this zone.
+      selector:
+        entity:
+          domain: sensor
+          device_class: carbon_dioxide
+    climate_entity:
+      name: Climate / HVAC Entity
+      description: The thermostat or HVAC entity to control fan circulation on.
+      selector:
+        entity:
+          domain: climate
+    circulation_fan:
+      name: Circulation Fan (optional)
+      description: >-
+        An additional fan entity (whole-house fan, ceiling fan, etc.) to turn
+        on for extra air circulation. Leave empty to skip.
+      default: ""
+      selector:
+        entity:
+          domain: fan
+    hvac_fan_mode_elevated:
+      name: HVAC Fan Mode When CO2 is Elevated
+      description: >-
+        Fan mode to set on the HVAC when CO2 exceeds the moderate threshold.
+        Common options are "on" (continuous) or "circulate".
+      default: "on"
+      selector:
+        text:
+    hvac_fan_mode_high:
+      name: HVAC Fan Mode When CO2 is High
+      description: >-
+        Fan mode to set on the HVAC when CO2 exceeds the high threshold.
+        Use "on" for continuous fan operation to maximize air exchange.
+      default: "on"
+      selector:
+        text:
+    hvac_fan_mode_normal:
+      name: HVAC Fan Mode When CO2 is Normal
+      description: >-
+        Fan mode to restore on the HVAC when CO2 drops below the moderate
+        threshold. Typically "auto" to let the thermostat manage the fan.
+      default: auto
+      selector:
+        text:
+    circulation_fan_speed_elevated:
+      name: Circulation Fan Speed When CO2 is Elevated
+      description: Fan speed percentage for the circulation fan at moderate CO2 levels.
+      default: 33
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    circulation_fan_speed_high:
+      name: Circulation Fan Speed When CO2 is High
+      description: Fan speed percentage for the circulation fan at high CO2 levels.
+      default: 66
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    circulation_fan_speed_very_high:
+      name: Circulation Fan Speed When CO2 is Very High
+      description: Fan speed percentage for the circulation fan at very high CO2 levels.
+      default: 100
+      selector:
+        number:
+          min: 1
+          max: 100
+          unit_of_measurement: "%"
+    co2_moderate:
+      name: CO2 Moderate Threshold
+      description: >-
+        CO2 level (ppm) at or above which ventilation increases. ASHRAE
+        recommends keeping indoor CO2 within 700 ppm above outdoor levels
+        (~1100 ppm total).
+      default: 800
+      selector:
+        number:
+          min: 400
+          max: 3000
+          unit_of_measurement: ppm
+    co2_high:
+      name: CO2 High Threshold
+      description: CO2 level (ppm) at or above which ventilation increases further.
+      default: 1000
+      selector:
+        number:
+          min: 400
+          max: 3000
+          unit_of_measurement: ppm
+    co2_very_high:
+      name: CO2 Very High Threshold
+      description: CO2 level (ppm) at or above which maximum ventilation is applied.
+      default: 1500
+      selector:
+        number:
+          min: 400
+          max: 5000
+          unit_of_measurement: ppm
+
+mode: restart
+
+trigger:
+  - platform: state
+    entity_id: !input co2_sensor
+
+variables:
+  co2_sensor: !input co2_sensor
+  co2_val: "{{ states(co2_sensor) | float(0) }}"
+  co2_moderate: !input co2_moderate
+  co2_high: !input co2_high
+  co2_very_high: !input co2_very_high
+  circulation_fan_entity: !input circulation_fan
+  hvac_fan_mode_elevated: !input hvac_fan_mode_elevated
+  hvac_fan_mode_high: !input hvac_fan_mode_high
+  hvac_fan_mode_normal: !input hvac_fan_mode_normal
+  circulation_fan_speed_elevated: !input circulation_fan_speed_elevated
+  circulation_fan_speed_high: !input circulation_fan_speed_high
+  circulation_fan_speed_very_high: !input circulation_fan_speed_very_high
+  severity: >-
+    {% if co2_val >= co2_very_high %}
+      3
+    {% elif co2_val >= co2_high %}
+      2
+    {% elif co2_val >= co2_moderate %}
+      1
+    {% else %}
+      0
+    {% endif %}
+
+action:
+  - choose:
+      # Very high CO2 — max ventilation
+      - conditions:
+          - condition: template
+            value_template: "{{ severity | int == 3 }}"
+        sequence:
+          - service: climate.set_fan_mode
+            target:
+              entity_id: !input climate_entity
+            data:
+              fan_mode: "{{ hvac_fan_mode_high }}"
+          - if:
+              - condition: template
+                value_template: "{{ circulation_fan_entity != '' }}"
+            then:
+              - service: fan.turn_on
+                target:
+                  entity_id: !input circulation_fan
+              - service: fan.set_percentage
+                target:
+                  entity_id: !input circulation_fan
+                data:
+                  percentage: "{{ circulation_fan_speed_very_high }}"
+      # High CO2 — increased ventilation
+      - conditions:
+          - condition: template
+            value_template: "{{ severity | int == 2 }}"
+        sequence:
+          - service: climate.set_fan_mode
+            target:
+              entity_id: !input climate_entity
+            data:
+              fan_mode: "{{ hvac_fan_mode_high }}"
+          - if:
+              - condition: template
+                value_template: "{{ circulation_fan_entity != '' }}"
+            then:
+              - service: fan.turn_on
+                target:
+                  entity_id: !input circulation_fan
+              - service: fan.set_percentage
+                target:
+                  entity_id: !input circulation_fan
+                data:
+                  percentage: "{{ circulation_fan_speed_high }}"
+      # Moderate CO2 — light ventilation boost
+      - conditions:
+          - condition: template
+            value_template: "{{ severity | int == 1 }}"
+        sequence:
+          - service: climate.set_fan_mode
+            target:
+              entity_id: !input climate_entity
+            data:
+              fan_mode: "{{ hvac_fan_mode_elevated }}"
+          - if:
+              - condition: template
+                value_template: "{{ circulation_fan_entity != '' }}"
+            then:
+              - service: fan.turn_on
+                target:
+                  entity_id: !input circulation_fan
+              - service: fan.set_percentage
+                target:
+                  entity_id: !input circulation_fan
+                data:
+                  percentage: "{{ circulation_fan_speed_elevated }}"
+    # Normal CO2 — restore defaults
+    default:
+      - service: climate.set_fan_mode
+        target:
+          entity_id: !input climate_entity
+        data:
+          fan_mode: "{{ hvac_fan_mode_normal }}"
+      - if:
+          - condition: template
+            value_template: "{{ circulation_fan_entity != '' }}"
+        then:
+          - service: fan.turn_off
+            target:
+              entity_id: !input circulation_fan
