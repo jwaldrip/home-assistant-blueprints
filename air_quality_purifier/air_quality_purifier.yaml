@@ -1,4 +1,4 @@
-# ver 1.0
+# ver 1.1
 
 blueprint:
   name: Air Quality Auto Purifier
@@ -37,6 +37,12 @@ blueprint:
       selector:
         entity:
           domain: fan
+    fan_sleep_preset:
+      name: Fan Sleep Preset Mode
+      description: Preset mode name for sleep/quiet mode on your purifier.
+      default: sleep
+      selector:
+        text:
     fan_low_preset:
       name: Fan Low Preset Mode
       description: Preset mode name for low speed on your purifier.
@@ -136,12 +142,19 @@ blueprint:
           min: 1
           max: 500
           unit_of_measurement: "VOC index"
-    turn_off_when_good:
-      name: Turn Off When Air is Good
-      description: Turn off the purifier entirely when all readings are below moderate thresholds.
-      default: true
+    idle_behavior:
+      name: Idle Behavior When Air is Good
+      description: What the purifier should do when all readings are below moderate thresholds.
+      default: sleep
       selector:
-        boolean:
+        select:
+          options:
+            - label: Sleep mode (quiet)
+              value: sleep
+            - label: Turn off
+              value: "off"
+            - label: Do nothing (leave as-is)
+              value: none
 
 mode: restart
 
@@ -177,7 +190,8 @@ variables:
   voc_moderate: !input voc_moderate
   voc_high: !input voc_high
   voc_very_high: !input voc_very_high
-  turn_off_when_good: !input turn_off_when_good
+  idle_behavior: !input idle_behavior
+  fan_sleep_preset: !input fan_sleep_preset
   fan_low_preset: !input fan_low_preset
   fan_medium_preset: !input fan_medium_preset
   fan_high_preset: !input fan_high_preset
@@ -231,10 +245,23 @@ action:
             data:
               preset_mode: "{{ fan_low_preset }}"
     default:
-      - if:
-          - condition: template
-            value_template: "{{ turn_off_when_good }}"
-        then:
-          - service: fan.turn_off
-            target:
-              entity_id: !input air_purifier
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ idle_behavior == 'sleep' }}"
+            sequence:
+              - service: fan.turn_on
+                target:
+                  entity_id: !input air_purifier
+              - service: fan.set_preset_mode
+                target:
+                  entity_id: !input air_purifier
+                data:
+                  preset_mode: "{{ fan_sleep_preset }}"
+          - conditions:
+              - condition: template
+                value_template: "{{ idle_behavior == 'off' }}"
+            sequence:
+              - service: fan.turn_off
+                target:
+                  entity_id: !input air_purifier
